@@ -5,19 +5,30 @@
  * Usage:
  *   node scripts/install.js                        # ~/.claude/ に agents/commands/skills を同期（rules は除く）
  *   node scripts/install.js --dry-run              # プレビュー（変更なし）
- *   node scripts/install.js --uninstall            # アンインストール
+ *   node scripts/install.js --uninstall            # アンインストール（--dry-run と併用可）
  *   node scripts/install.js --project <path>       # プロジェクトの CLAUDE.md に IaC セクションを追記し、.claude/rules/ にルールを配置
  *
  * 前提条件:
  *   tf-standard-env（共通コア）が先にインストールされていること。
+ *
+ * 配布したファイルは ~/.claude/.tfse/tf-iac-env.json に記録する（TFSE-013）。
+ *   - インストール: 前回の記録にあって今回配布しないファイルを、内容が配布時と同じなら削除する。
+ *     編集されていれば残して警告する。どのパッケージの記録にもないファイルは一覧表示する（削除しない）
+ *   - アンインストール: 記録に載っているファイルだけを削除する
+ *
+ * 環境変数:
+ *   TFSE_CLAUDE_DIR   インストール先を差し替える（テスト用。既定は ~/.claude）
+ *
+ * インストールとアンインストールの本体は scripts/lib/ にある。
+ * scripts/lib/ の 2 ファイルは tf-standard-env の同名ファイルのコピーなので、ここでは編集しない。
  */
 
 const fs = require('fs');
 const path = require('path');
-const os = require('os');
+const { resolveClaudeDir, readPackageInfo, createInstaller } = require('./lib/global-installer');
 
-const CLAUDE_DIR = path.join(os.homedir(), '.claude');
 const SOURCE_DIR = path.resolve(__dirname, '..');
+const CLAUDE_DIR = resolveClaudeDir();
 
 const COMPONENTS = [
   { src: 'agents', dest: 'agents', label: 'Agents (IaC/Cloud)' },
@@ -39,42 +50,6 @@ function ensureDir(dirPath) {
   if (!fs.existsSync(dirPath)) {
     fs.mkdirSync(dirPath, { recursive: true });
   }
-}
-
-function copyDir(src, dest, dryRun) {
-  const files = fs.readdirSync(src);
-  let copied = 0;
-  for (const file of files) {
-    const srcPath = path.join(src, file);
-    const destPath = path.join(dest, file);
-    const stat = fs.statSync(srcPath);
-    if (stat.isDirectory()) {
-      if (!dryRun) ensureDir(destPath);
-      copied += copyDir(srcPath, destPath, dryRun);
-    } else {
-      const action = fs.existsSync(destPath) ? 'update' : 'create';
-      console.log(`  ${action === 'create' ? '+' : '~'} ${path.relative(CLAUDE_DIR, destPath)}`);
-      if (!dryRun) {
-        ensureDir(path.dirname(destPath));
-        fs.copyFileSync(srcPath, destPath);
-      }
-      copied++;
-    }
-  }
-  return copied;
-}
-
-function getAllFiles(dir) {
-  const files = [];
-  for (const entry of fs.readdirSync(dir)) {
-    const full = path.join(dir, entry);
-    if (fs.statSync(full).isDirectory()) {
-      files.push(...getAllFiles(full));
-    } else {
-      files.push(full);
-    }
-  }
-  return files;
 }
 
 function checkTfseInstalled() {
@@ -131,57 +106,21 @@ function removeGlobalRules(dryRun) {
   return removed;
 }
 
-function install(options) {
-  const { dryRun } = options;
-  const mode = dryRun ? '[DRY RUN] ' : '';
-  console.log(`\n${mode}tf-iac-env インストール`);
-  console.log(`${'─'.repeat(40)}`);
-  console.log(`ソース: ${SOURCE_DIR}`);
-  console.log(`宛先:   ${CLAUDE_DIR}\n`);
-  checkTfseInstalled();
-  let totalFiles = 0;
-  for (const comp of COMPONENTS) {
-    const srcPath = path.join(SOURCE_DIR, comp.src);
-    const destPath = path.join(CLAUDE_DIR, comp.dest);
-    if (!fs.existsSync(srcPath)) {
-      console.log(`⚠ ${comp.label}: ソースが見つかりません (${srcPath})`);
-      continue;
-    }
-    console.log(`${comp.label}:`);
-    if (!dryRun) ensureDir(destPath);
-    totalFiles += copyDir(srcPath, destPath, dryRun);
-    console.log();
-  }
-  console.log('Rules（旧方式のグローバル配置を削除。ルールは --project <path> で配置）:');
-  removeGlobalRules(dryRun);
-  console.log();
-  console.log(`${'─'.repeat(40)}`);
-  console.log(`${mode}${totalFiles} ファイルを処理しました`);
-  if (dryRun) console.log('\n--dry-run なし で実行すると実際にインストールされます');
-}
-
-function uninstall() {
-  console.log('\ntf-iac-env アンインストール');
-  console.log(`${'─'.repeat(40)}`);
-  let removed = 0;
-  for (const comp of COMPONENTS) {
-    const srcPath = path.join(SOURCE_DIR, comp.src);
-    if (!fs.existsSync(srcPath)) continue;
-    const files = getAllFiles(srcPath);
-    for (const file of files) {
-      const relative = path.relative(srcPath, file);
-      const destFile = path.join(CLAUDE_DIR, comp.dest, relative);
-      if (fs.existsSync(destFile)) {
-        console.log(`  - ${path.relative(CLAUDE_DIR, destFile)}`);
-        fs.unlinkSync(destFile);
-        removed++;
-      }
-    }
-  }
-  removed += removeGlobalRules(false);
-  console.log(`${'─'.repeat(40)}`);
-  console.log(`${removed} ファイルを削除しました（共通コアは維持）`);
-}
+const installer = createInstaller({
+  sourceDir: SOURCE_DIR,
+  claudeDir: CLAUDE_DIR,
+  components: COMPONENTS,
+  pkg: readPackageInfo(SOURCE_DIR, 'tf-iac-env'),
+  hooks: {
+    beforeInstall: checkTfseInstalled,
+    afterInstall: (dryRun) => {
+      console.log('Rules（旧方式のグローバル配置を削除。ルールは --project <path> で配置）:');
+      removeGlobalRules(dryRun);
+      console.log();
+    },
+    afterUninstall: (dryRun) => removeGlobalRules(dryRun),
+  },
+});
 
 const MARKER = '## Development Workflow（TFSE-IaC 準拠）';
 const SECTION = `
@@ -247,6 +186,6 @@ function initProject(projectPath) {
 }
 
 const options = parseArgs();
-if (options.uninstall) uninstall();
+if (options.uninstall) installer.uninstall(options);
 else if (options.project) initProject(options.project);
-else install(options);
+else installer.install(options);
