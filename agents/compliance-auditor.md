@@ -383,3 +383,13 @@ locals {
 - [ ] 規制要件（SOC2/ISO27001/GDPR）とのマッピングを更新したか
 - [ ] Intune デバイスコンプライアンスの状態を確認したか
 - [ ] 監査レポートにエビデンスが添付されているか
+
+---
+
+## 参照
+
+ルール（`<project>/.claude/rules/`）は原則とチェックリストだけを持つ（TFSE-014）。コード例は次の例集にある。
+
+- `.claude/rules/compliance-baseline.md` → `~/.claude/skills/iac-compliance-baseline/examples.md`（CIS コントロール、Policy Initiative、カスタムポリシー、Defender、診断設定のコード例）
+- `.claude/rules/identity-governance.md` → `~/.claude/skills/iac-identity-governance/examples.md`（Conditional Access、App Registration、RBAC、Managed Identity のコード例）
+- `.claude/rules/tagging-policy.md` → `~/.claude/skills/iac-tagging-policy/examples.md`（タグの適用、タグ強制の Azure Policy、コストセンター別予算のコード例）

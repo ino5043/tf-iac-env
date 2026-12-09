@@ -2,6 +2,8 @@
 
 Azure 環境のセキュリティ・コンプライアンスに関する必須ルール。CIS Benchmark、Azure Policy、Defender for Cloud、Intune コンプライアンス、監査ログに適用する。
 
+実装例（CIS コントロールを満たす Storage / SQL / Key Vault、Policy Initiative の割り当て、カスタムポリシー、Defender for Cloud の有効化、Activity Log と診断設定、Log Analytics の保持期間、コンプライアンス確認の CLI）は `~/.claude/skills/iac-compliance-baseline/examples.md` にある。セキュリティ・コンプライアンスに関わるリソースやポリシーを実装・レビューするときに読む。
+
 ---
 
 ## 1. CIS Microsoft Azure Foundations Benchmark
@@ -32,89 +34,14 @@ CIS Microsoft Azure Foundations Benchmark v2.1 の重要コントロールと Az
 | 7.2 | Key Vault の Purge Protection | Key Vault | `purge_protection_enabled` |
 | 8.1 | リソースロックの適用 | Management | Resource Locks |
 
-### 1.2 CIS コントロールの Terraform 実装
+### 1.2 CIS コントロールを満たす設定値
 
-```hcl
-# CIS 3.1: Storage Account のセキュア転送
-# CIS 3.2: パブリックアクセス無効化
-# CIS 3.3: 暗号化（デフォルト有効）
-resource "azurerm_storage_account" "compliant" {
-  name                            = var.storage_account_name
-  resource_group_name             = var.resource_group_name
-  location                        = var.location
-  account_tier                    = "Standard"
-  account_replication_type        = "GRS"
-  min_tls_version                 = "TLS1_2"
-  https_traffic_only_enabled      = true   # CIS 3.1
-  allow_nested_items_to_be_public = false  # CIS 3.2
-  public_network_access_enabled   = false  # Private Endpoint のみ
-
-  blob_properties {
-    versioning_enabled = true
-    delete_retention_policy {
-      days = 30
-    }
-  }
-
-  network_rules {
-    default_action = "Deny"
-    bypass         = ["AzureServices"]
-  }
-
-  tags = local.common_tags
-}
-
-# CIS 4.1: SQL Server の監査
-# CIS 4.2: TDE（デフォルト有効）
-resource "azurerm_mssql_server" "compliant" {
-  name                          = var.sql_server_name
-  resource_group_name           = var.resource_group_name
-  location                      = var.location
-  version                       = "12.0"
-  minimum_tls_version           = "1.2"
-  public_network_access_enabled = false
-
-  azuread_administrator {
-    login_username              = var.aad_admin_login
-    object_id                   = var.aad_admin_object_id
-    azuread_authentication_only = true  # SQL 認証を無効化
-  }
-
-  tags = local.common_tags
-}
-
-# SQL Auditing
-resource "azurerm_mssql_server_extended_auditing_policy" "main" {
-  server_id                               = azurerm_mssql_server.compliant.id
-  storage_endpoint                        = azurerm_storage_account.audit.primary_blob_endpoint
-  storage_account_access_key              = azurerm_storage_account.audit.primary_access_key
-  storage_account_access_key_is_secondary = false
-  retention_in_days                       = 90
-  log_monitoring_enabled                  = true
-}
-
-# CIS 7.1, 7.2: Key Vault のセキュリティ設定
-resource "azurerm_key_vault" "compliant" {
-  name                          = var.key_vault_name
-  resource_group_name           = var.resource_group_name
-  location                      = var.location
-  tenant_id                     = data.azurerm_client_config.current.tenant_id
-  sku_name                      = "standard"
-  enable_rbac_authorization     = true
-  soft_delete_retention_days    = 90
-  purge_protection_enabled      = true
-  public_network_access_enabled = false
-
-  network_acls {
-    default_action = "Deny"
-    bypass         = "AzureServices"
-  }
-
-  tags = local.common_tags
-}
-```
-
----
+| リソース | 設定 |
+|---------|------|
+| Storage Account | `min_tls_version = "TLS1_2"`、`https_traffic_only_enabled = true`（CIS 3.1）、`allow_nested_items_to_be_public = false`（CIS 3.2）、`public_network_access_enabled = false`（Private Endpoint のみ）、`network_rules` は `default_action = "Deny"`・`bypass = ["AzureServices"]`、Blob のバージョニングを有効にし、削除の保持は 30 日。例ではレプリケーションを `GRS` にしている |
+| SQL Server | `minimum_tls_version = "1.2"`、`public_network_access_enabled = false`、Entra ID 管理者を設定し `azuread_authentication_only = true`（SQL 認証を無効化）。TDE はデフォルト有効（CIS 4.2） |
+| SQL Auditing（CIS 4.1） | 拡張監査ポリシーを設定し、保持は 90 日、`log_monitoring_enabled = true` |
+| Key Vault（CIS 7.1, 7.2） | `enable_rbac_authorization = true`、`soft_delete_retention_days = 90`、`purge_protection_enabled = true`、`public_network_access_enabled = false`、`network_acls` は `default_action = "Deny"`・`bypass = "AzureServices"` |
 
 ## 2. Azure Policy
 
@@ -130,137 +57,16 @@ resource "azurerm_key_vault" "compliant" {
 
 ### 2.2 Policy Initiative の割り当て
 
-```hcl
-# CIS Benchmark Initiative の割り当て
-resource "azurerm_subscription_policy_assignment" "cis_benchmark" {
-  name                 = "cis-azure-benchmark-v2"
-  subscription_id      = data.azurerm_subscription.current.id
-  policy_definition_id = "/providers/Microsoft.Authorization/policySetDefinitions/06f19060-9e68-4070-92ca-f15cc126059e"
-  display_name         = "CIS Microsoft Azure Foundations Benchmark v2.1"
-  description          = "CIS ベンチマークに基づくセキュリティベースラインの監査"
-  location             = var.location
+- CIS Benchmark と Azure Security Benchmark の Initiative をサブスクリプションに割り当てる。割り当てにはマネージド ID（`SystemAssigned`）を付ける
+- 監査モード（Audit）で開始し、問題を特定してから Deny に変更する
 
-  identity {
-    type = "SystemAssigned"
-  }
+### 2.3 カスタムポリシー
 
-  # 監査モード（Audit）で開始し、問題を特定してから Deny に変更
-  parameters = jsonencode({
-    # ポリシーパラメータはイニシアチブに依存
-  })
-}
-
-# Azure Security Benchmark
-resource "azurerm_subscription_policy_assignment" "azure_security_benchmark" {
-  name                 = "azure-security-benchmark-v3"
-  subscription_id      = data.azurerm_subscription.current.id
-  policy_definition_id = "/providers/Microsoft.Authorization/policySetDefinitions/1f3afdf9-d0c9-4c3d-847f-89da613e70a8"
-  display_name         = "Azure Security Benchmark v3"
-  location             = var.location
-
-  identity {
-    type = "SystemAssigned"
-  }
-}
-```
-
-### 2.3 カスタムポリシーの例
-
-```hcl
-# パブリック IP の作成を禁止
-resource "azurerm_policy_definition" "deny_public_ip" {
-  name         = "deny-public-ip-creation"
-  policy_type  = "Custom"
-  mode         = "All"
-  display_name = "パブリック IP アドレスの作成を禁止"
-  description  = "セキュリティ要件により、パブリック IP アドレスの直接作成を禁止する。"
-
-  metadata = jsonencode({
-    category = "Network"
-    version  = "1.0.0"
-  })
-
-  policy_rule = jsonencode({
-    if = {
-      field  = "type"
-      equals = "Microsoft.Network/publicIPAddresses"
-    }
-    then = {
-      effect = "deny"
-    }
-  })
-}
-
-# HTTPS のみ許可（App Service）
-resource "azurerm_policy_definition" "enforce_https" {
-  name         = "enforce-https-app-service"
-  policy_type  = "Custom"
-  mode         = "Indexed"
-  display_name = "App Service で HTTPS を強制"
-
-  policy_rule = jsonencode({
-    if = {
-      allOf = [
-        {
-          field  = "type"
-          equals = "Microsoft.Web/sites"
-        },
-        {
-          field    = "Microsoft.Web/sites/httpsOnly"
-          notEquals = "true"
-        }
-      ]
-    }
-    then = {
-      effect = "deny"
-    }
-  })
-}
-
-# TLS 1.2 以上を強制
-resource "azurerm_policy_definition" "enforce_tls12" {
-  name         = "enforce-tls-12-minimum"
-  policy_type  = "Custom"
-  mode         = "Indexed"
-  display_name = "TLS 1.2 以上を強制"
-
-  policy_rule = jsonencode({
-    if = {
-      allOf = [
-        {
-          field = "type"
-          in    = [
-            "Microsoft.Web/sites",
-            "Microsoft.Storage/storageAccounts",
-            "Microsoft.Sql/servers"
-          ]
-        },
-        {
-          anyOf = [
-            {
-              allOf = [
-                { field = "type", equals = "Microsoft.Storage/storageAccounts" },
-                { field = "Microsoft.Storage/storageAccounts/minimumTlsVersion", notEquals = "TLS1_2" }
-              ]
-            },
-            {
-              allOf = [
-                { field = "type", equals = "Microsoft.Sql/servers" },
-                { field = "Microsoft.Sql/servers/minimalTlsVersion", notEquals = "1.2" }
-              ]
-            }
-          ]
-        }
-      ]
-    }
-    then = {
-      effect = "deny"
-    }
-  })
-}
-```
-
----
+| ポリシー | 効果 | 内容 |
+|---------|------|------|
+| パブリック IP の作成禁止 | `deny` | セキュリティ要件により、パブリック IP アドレス（`Microsoft.Network/publicIPAddresses`）の直接作成を禁止する |
+| App Service の HTTPS 強制 | `deny` | `httpsOnly` が `true` でない App Service を拒否する |
+| TLS 1.2 以上の強制 | `deny` | Storage Account の `minimumTlsVersion` が `TLS1_2` でないもの、SQL Server の `minimalTlsVersion` が `1.2` でないものを拒否する |
 
 ## 3. Microsoft Defender for Cloud
 
@@ -277,58 +83,12 @@ resource "azurerm_policy_definition" "enforce_tls12" {
 | Defender for DNS | DNS | 推奨 | $0.70/100万クエリ |
 | CSPM (Cloud Security Posture Management) | 全体 | 必須 | 無料（基本） |
 
-### 3.2 Terraform 実装
+各プランは `tier = "Standard"` で有効にする。例では Servers を `P2`、Storage を `DefenderForStorageV2` のサブプランにしている。あわせて次を設定する。
 
-```hcl
-# Defender for Cloud の有効化
-resource "azurerm_security_center_subscription_pricing" "servers" {
-  tier          = "Standard"
-  resource_type = "VirtualMachines"
-  subplan       = "P2"
-}
+- 自動プロビジョニングを `On` にする
+- セキュリティ連絡先（メール・電話）を設定し、アラート通知（`alert_notifications`）と管理者への通知（`alerts_to_admins`）を有効にする
 
-resource "azurerm_security_center_subscription_pricing" "app_service" {
-  tier          = "Standard"
-  resource_type = "AppServices"
-}
-
-resource "azurerm_security_center_subscription_pricing" "storage" {
-  tier          = "Standard"
-  resource_type = "StorageAccounts"
-  subplan       = "DefenderForStorageV2"
-}
-
-resource "azurerm_security_center_subscription_pricing" "sql" {
-  tier          = "Standard"
-  resource_type = "SqlServers"
-}
-
-resource "azurerm_security_center_subscription_pricing" "key_vault" {
-  tier          = "Standard"
-  resource_type = "KeyVaults"
-}
-
-resource "azurerm_security_center_subscription_pricing" "containers" {
-  tier          = "Standard"
-  resource_type = "Containers"
-}
-
-# Secure Score の自動プロビジョニング
-resource "azurerm_security_center_auto_provisioning" "main" {
-  auto_provision = "On"
-}
-
-# セキュリティ連絡先
-resource "azurerm_security_center_contact" "main" {
-  name                = "security-contact"
-  email               = var.security_contact_email
-  phone               = var.security_contact_phone
-  alert_notifications = true
-  alerts_to_admins    = true
-}
-```
-
-### 3.3 Secure Score の目標
+### 3.2 Secure Score の目標
 
 | スコア範囲 | 評価 | 対応 |
 |-----------|------|------|
@@ -336,8 +96,6 @@ resource "azurerm_security_center_contact" "main" {
 | 60-79% | 要改善 | 30 日以内に High 推奨事項を対応 |
 | 40-59% | 不十分 | 14 日以内に Critical/High を対応 |
 | 0-39% | 危険 | 即時対応必須 |
-
----
 
 ## 4. Intune コンプライアンス
 
@@ -365,11 +123,7 @@ Conditional Access の「準拠デバイス」要件と連動するコンプラ�
 | 7 日後 | デバイスを非準拠としてマーク（レポートに表示） |
 | 30 日後 | デバイスをリモートワイプ候補としてフラグ |
 
----
-
 ## 5. 規制マッピング
-
-### 5.1 コントロール → Azure サービス → 実装
 
 | 規制コントロール | 要件 | Azure サービス | Terraform リソース |
 |----------------|------|-------------|------------------|
@@ -386,91 +140,15 @@ Conditional Access の「準拠デバイス」要件と連動するコンプラ�
 | NIST SC-28 | データ保護（保存時） | Storage Encryption + TDE | デフォルト有効 |
 | NIST SC-8 | データ保護（転送時） | TLS 1.2+ | `min_tls_version` |
 
----
-
 ## 6. 監査ログ
 
 ### 6.1 Activity Log の集約
 
-```hcl
-# サブスクリプション Activity Log を Log Analytics に送信
-resource "azurerm_monitor_diagnostic_setting" "activity_log" {
-  name                       = "diag-activity-log"
-  target_resource_id         = data.azurerm_subscription.current.id
-  log_analytics_workspace_id = azurerm_log_analytics_workspace.main.id
-
-  enabled_log {
-    category = "Administrative"
-  }
-
-  enabled_log {
-    category = "Security"
-  }
-
-  enabled_log {
-    category = "Alert"
-  }
-
-  enabled_log {
-    category = "Policy"
-  }
-
-  enabled_log {
-    category = "Autoscale"
-  }
-
-  enabled_log {
-    category = "ResourceHealth"
-  }
-
-  enabled_log {
-    category = "Recommendation"
-  }
-
-  enabled_log {
-    category = "ServiceHealth"
-  }
-}
-```
+サブスクリプションの Activity Log を、診断設定で Log Analytics に送信する。対象カテゴリは `Administrative`、`Security`、`Alert`、`Policy`、`Autoscale`、`ResourceHealth`、`Recommendation`、`ServiceHealth` の 8 つ。
 
 ### 6.2 リソース診断設定の標準化
 
-```hcl
-# 診断設定モジュール（すべてのリソースに適用）
-module "diagnostics" {
-  source = "../../modules/diagnostics"
-
-  for_each = {
-    kv      = azurerm_key_vault.main.id
-    sql     = azurerm_mssql_server.main.id
-    storage = azurerm_storage_account.main.id
-    app     = azurerm_linux_web_app.api.id
-    nsg     = azurerm_network_security_group.app.id
-  }
-
-  target_resource_id         = each.value
-  log_analytics_workspace_id = azurerm_log_analytics_workspace.main.id
-  resource_name              = each.key
-}
-
-# modules/diagnostics/main.tf
-resource "azurerm_monitor_diagnostic_setting" "this" {
-  name                       = "diag-${var.resource_name}"
-  target_resource_id         = var.target_resource_id
-  log_analytics_workspace_id = var.log_analytics_workspace_id
-
-  dynamic "enabled_log" {
-    for_each = var.log_categories
-    content {
-      category = enabled_log.value
-    }
-  }
-
-  metric {
-    category = "AllMetrics"
-  }
-}
-```
+診断設定は共通モジュールにまとめ、すべてのリソース（Key Vault、SQL Server、Storage Account、App Service、NSG など）に適用する。ログのカテゴリに加え、`AllMetrics` を Log Analytics に送信する。
 
 ### 6.3 Log Analytics の保持期間
 
@@ -481,71 +159,11 @@ resource "azurerm_monitor_diagnostic_setting" "this" {
 | パフォーマンスログ | 30 日 | トラブルシューティング |
 | アプリケーションログ | 30 日 | デバッグ |
 
-```hcl
-resource "azurerm_log_analytics_workspace" "main" {
-  name                = "${var.name_prefix}-log-001"
-  resource_group_name = var.resource_group_name
-  location            = var.location
-  sku                 = "PerGB2018"
-  retention_in_days   = 90  # デフォルト保持期間
-
-  tags = local.common_tags
-}
-
-# セキュリティログは長期保持
-resource "azurerm_log_analytics_workspace_table" "security_event" {
-  workspace_id    = azurerm_log_analytics_workspace.main.id
-  name            = "SecurityEvent"
-  retention_in_days = 365
-}
-```
-
----
+ワークスペースの既定の保持期間は 90 日（SKU は `PerGB2018`）とし、セキュリティログ（`SecurityEvent` テーブル）はテーブル単位で 365 日に延ばす。
 
 ## 7. コンプライアンスレポート
 
-### 7.1 Azure Policy コンプライアンスダッシュボード
-
-```
-┌─────────────────────────────────────────────────────────┐
-│  Compliance Dashboard                                   │
-├─────────────────────────────────────────────────────────┤
-│                                                         │
-│  Overall Compliance: 87%                                │
-│  ████████████████████░░░                                │
-│                                                         │
-│  Initiative         │ Compliant │ Non-Comp │ Exempt     │
-│  ───────────────────┼───────────┼──────────┼──────────  │
-│  CIS Benchmark v2.1 │    42     │    6     │    2       │
-│  Azure Security BM  │    38     │    4     │    3       │
-│  ISO 27001          │    35     │    3     │    1       │
-│                                                         │
-│  Top Non-Compliant Resources:                           │
-│  ⚠ Storage Account 'stlegacy001' - HTTPS not enforced  │
-│  ⚠ SQL Server 'sql-old-001' - Public access enabled    │
-│  ⚠ VM 'vm-dev-001' - No disk encryption                │
-│                                                         │
-└─────────────────────────────────────────────────────────┘
-```
-
-### 7.2 Defender for Cloud レポート
-
-```bash
-# Secure Score の取得
-az security secure-scores list --output table
-
-# 推奨事項の取得
-az security assessments list \
-  --query "[?status.code=='Unhealthy'].{Name:displayName, Status:status.code, Severity:metadata.severity}" \
-  --output table
-
-# Policy コンプライアンスの取得
-az policy state summarize \
-  --policy-set-definition "06f19060-9e68-4070-92ca-f15cc126059e" \
-  --output table
-```
-
----
+Azure Policy のコンプライアンス状態（Initiative ごとの準拠・非準拠・除外の件数、非準拠のリソース）と、Defender for Cloud の Secure Score・未対応の推奨事項を定期的に確認する。
 
 ## チェックリスト
 

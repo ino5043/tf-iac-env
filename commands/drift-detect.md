@@ -200,3 +200,11 @@ Terraform コードと実際の Azure インフラ間の構成ドリフトを検
 # ドリフト検出 + 自動修正提案
 /drift-detect prod --auto-fix
 ```
+
+---
+
+## 参照
+
+ルール（`<project>/.claude/rules/`）は原則とチェックリストだけを持つ（TFSE-014）。コード例は次の例集にある。
+
+- `.claude/rules/state-management.md` → `~/.claude/skills/iac-terraform-state/examples.md`（バックエンド、State 基盤、State 分割、import / moved、CI/CD のコード例）

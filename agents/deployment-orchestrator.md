@@ -633,3 +633,13 @@ resource "azurerm_role_assignment" "github_actions" {
 - [ ] シークレットが GitHub Secrets / Azure Key Vault で管理されているか
 - [ ] State ファイルへのアクセスが制限されているか
 - [ ] 監査ログが有効か
+
+---
+
+## 参照
+
+ルール（`<project>/.claude/rules/`）は原則とチェックリストだけを持つ（TFSE-014）。コード例は次の例集にある。
+
+- `.claude/rules/state-management.md` → `~/.claude/skills/iac-terraform-state/examples.md`（バックエンド、State 基盤、State 分割、import / moved、CI/CD のコード例）
+- `.claude/rules/terraform-standards.md` → `~/.claude/skills/iac-terraform-patterns/examples.md`（バージョン制約、モジュール構成、変数・出力、`for_each`、`lifecycle` のコード例）
+- `.claude/rules/disaster-recovery.md` → `~/.claude/skills/iac-disaster-recovery/examples.md`（SQL Failover Group、Front Door、Azure Backup、フェイルオーバー Runbook）

@@ -167,3 +167,12 @@ Infracost の出力形式を参考に、Azure 料金体系に基づいたコス�
 # 最適化提案のみ表示
 /cost-check --optimize-only
 ```
+
+---
+
+## 参照
+
+ルール（`<project>/.claude/rules/`）は原則とチェックリストだけを持つ（TFSE-014）。コード例は次の例集にある。
+
+- `.claude/rules/cost-governance.md` → `~/.claude/skills/iac-cost-governance/examples.md`（予算アラート、自動シャットダウン、ライフサイクル、Infracost のコード例）
+- `.claude/rules/tagging-policy.md` → `~/.claude/skills/iac-tagging-policy/examples.md`（タグの適用、タグ強制の Azure Policy、コストセンター別予算のコード例）

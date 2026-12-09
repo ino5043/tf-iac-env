@@ -245,3 +245,15 @@ locals {
 - [ ] 命名規則が一貫しているか
 - [ ] 重要な設計判断が ADR として記録されているか
 - [ ] 可用性要件に対して適切な冗長構成になっているか
+
+---
+
+## 参照
+
+ルール（`<project>/.claude/rules/`）は原則とチェックリストだけを持つ（TFSE-014）。コード例は次の例集にある。
+
+- `.claude/rules/terraform-standards.md` → `~/.claude/skills/iac-terraform-patterns/examples.md`（バージョン制約、モジュール構成、変数・出力、`for_each`、`lifecycle` のコード例）
+- `.claude/rules/state-management.md` → `~/.claude/skills/iac-terraform-state/examples.md`（バックエンド、State 基盤、State 分割、import / moved、CI/CD のコード例）
+- `.claude/rules/network-security.md` → `~/.claude/skills/iac-network-security/examples.md`（VNet / Peering、NSG、Private Endpoint、WAF のコード例）
+- `.claude/rules/azure-naming.md` → `~/.claude/skills/iac-azure-naming/examples.md`（命名モジュールと命名のアンチパターン）
+- `.claude/rules/disaster-recovery.md` → `~/.claude/skills/iac-disaster-recovery/examples.md`（SQL Failover Group、Front Door、Azure Backup、フェイルオーバー Runbook）
