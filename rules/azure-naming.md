@@ -2,11 +2,11 @@
 
 Azure Cloud Adoption Framework (CAF) に準拠したリソース命名の必須ルール。すべての Azure リソースに適用する。
 
+実装例（命名モジュールの variables / locals / outputs と使用例、ハイフン不可のリソースと VM コンピュータ名の生成、命名のアンチパターン）は `~/.claude/skills/iac-azure-naming/examples.md` にある。命名モジュールを実装・レビューするときに読む。
+
 ---
 
 ## 1. 命名パターン
-
-### 1.1 標準フォーマット
 
 ```
 <org>-<env>-<region>-<resource_type>-<workload>-<instance>
@@ -21,22 +21,11 @@ Azure Cloud Adoption Framework (CAF) に準拠したリソース命名の必須�
 | `workload` | ワークロード・用途 | `app`, `shared`, `hub` |
 | `instance` | インスタンス番号（省略可） | `001`, `01` |
 
-### 1.2 命名例
+例: `tf-prod-jpe-rg-networking-001`、`tf-prod-jpe-vnet-hub-001`、`tf-prod-jpe-kv-app-001`、`tf-prod-jpe-app-api-001`
 
-```
-tf-prod-jpe-rg-networking-001      # リソースグループ
-tf-prod-jpe-vnet-hub-001           # 仮想ネットワーク
-tf-prod-jpe-snet-app-001           # サブネット
-tf-prod-jpe-nsg-app-001            # ネットワークセキュリティグループ
-tf-prod-jpe-kv-app-001             # Key Vault
-tf-prod-jpe-app-api-001            # App Service
-```
+## 2. 環境コードとリージョンコード
 
----
-
-## 2. 環境コード
-
-| コード | 環境 | 用途 |
+| 環境コード | 環境 | 用途 |
 |--------|------|------|
 | `dev` | 開発 | 開発者の日常作業 |
 | `stg` | ステージング | リリース前の検証 |
@@ -44,11 +33,7 @@ tf-prod-jpe-app-api-001            # App Service
 | `sandbox` | サンドボックス | 実験・PoC |
 | `shared` | 共有 | 全環境で共有するリソース |
 
----
-
-## 3. リージョンコード
-
-| コード | Azure リージョン | 用途 |
+| リージョンコード | Azure リージョン | 用途 |
 |--------|-----------------|------|
 | `jpe` | Japan East（東日本） | プライマリリージョン |
 | `jpw` | Japan West（西日本） | DR リージョン |
@@ -57,84 +42,69 @@ tf-prod-jpe-app-api-001            # App Service
 | `sea` | Southeast Asia | アジア展開時 |
 | `gbl` | Global（リージョン非依存） | Front Door, DNS Zone 等 |
 
----
+## 3. リソース種別の略称
 
-## 4. リソース種別の略称
+「文字」の列は使用可能文字を表す。
 
-### 4.1 基盤リソース
+| 記号 | 使用可能文字 |
+|------|-------------|
+| A | 英数字、ハイフン、アンダースコア、ピリオド |
+| B | 英数字、ハイフン |
+| C | 小文字英数字、ハイフン |
+| D | 英数字、ハイフン、アンダースコア |
+| E | **英数字のみ**（ハイフン不可） |
+| F | **小文字英数字のみ** |
 
-| 略称 | リソース種別 | 最大文字数 | 使用可能文字 |
-|------|-------------|-----------|-------------|
-| `rg` | Resource Group | 90 | 英数字、ハイフン、アンダースコア、ピリオド |
-| `mg` | Management Group | 90 | 英数字、ハイフン、アンダースコア、ピリオド |
-| `sub` | Subscription | 64 | 英数字、ハイフン |
+| 分類 | 略称 | リソース種別 | 最大文字数 | 文字 |
+|------|------|-------------|-----------|------|
+| 基盤 | `rg` | Resource Group | 90 | A |
+| 基盤 | `mg` | Management Group | 90 | A |
+| 基盤 | `sub` | Subscription | 64 | B |
+| ネットワーク | `vnet` | Virtual Network | 64 | A |
+| ネットワーク | `snet` | Subnet | 80 | A |
+| ネットワーク | `nsg` | Network Security Group | 80 | A |
+| ネットワーク | `asg` | Application Security Group | 80 | A |
+| ネットワーク | `rt` | Route Table | 80 | A |
+| ネットワーク | `pip` | Public IP Address | 80 | A |
+| ネットワーク | `lb` | Load Balancer | 80 | A |
+| ネットワーク | `agw` | Application Gateway | 80 | A |
+| ネットワーク | `fw` | Azure Firewall | 80 | A |
+| ネットワーク | `vgw` | VPN Gateway | 80 | A |
+| ネットワーク | `er` | ExpressRoute Circuit | 80 | A |
+| ネットワーク | `bas` | Bastion Host | 80 | A |
+| ネットワーク | `nic` | Network Interface | 80 | A |
+| ネットワーク | `pe` | Private Endpoint | 64 | A |
+| ネットワーク | `pls` | Private Link Service | 80 | A |
+| ネットワーク | `dns` | Private DNS Zone | 63 | B |
+| ネットワーク | `afd` | Front Door | 64 | B |
+| コンピュート | `vm` | Virtual Machine | 15 (Windows), 64 (Linux) | B |
+| コンピュート | `vmss` | VM Scale Set | 64 | B |
+| コンピュート | `aks` | Azure Kubernetes Service | 63 | B |
+| コンピュート | `ca` | Container App | 32 | C |
+| コンピュート | `cae` | Container App Environment | 60 | B |
+| コンピュート | `acr` | Container Registry | 50 | E |
+| コンピュート | `aci` | Container Instance | 63 | C |
+| コンピュート | `func` | Function App | 60 | B |
+| コンピュート | `app` | App Service | 60 | B |
+| コンピュート | `asp` | App Service Plan | 40 | B |
+| データ | `sql` | Azure SQL Server | 63 | C |
+| データ | `sqldb` | SQL Database | 128 | D |
+| データ | `cosmos` | Cosmos DB Account | 44 | C |
+| データ | `redis` | Azure Cache for Redis | 63 | B |
+| データ | `psql` | PostgreSQL Flexible Server | 63 | C |
+| データ | `mysql` | MySQL Flexible Server | 63 | C |
+| データ | `st` | Storage Account | 24 | F |
+| データ | `dls` | Data Lake Storage | 24 | F |
+| セキュリティ・監視 | `kv` | Key Vault | 24 | B |
+| セキュリティ・監視 | `id` | Managed Identity | 128 | D |
+| セキュリティ・監視 | `log` | Log Analytics Workspace | 63 | B |
+| セキュリティ・監視 | `appi` | Application Insights | 255 | A |
+| セキュリティ・監視 | `ag` | Action Group | 12 (短縮名) | 英数字 |
+| セキュリティ・監視 | `alert` | Alert Rule | 260 | D |
 
-### 4.2 ネットワーク
+## 4. 特殊な命名制約
 
-| 略称 | リソース種別 | 最大文字数 | 使用可能文字 |
-|------|-------------|-----------|-------------|
-| `vnet` | Virtual Network | 64 | 英数字、ハイフン、アンダースコア、ピリオド |
-| `snet` | Subnet | 80 | 英数字、ハイフン、アンダースコア、ピリオド |
-| `nsg` | Network Security Group | 80 | 英数字、ハイフン、アンダースコア、ピリオド |
-| `asg` | Application Security Group | 80 | 英数字、ハイフン、アンダースコア、ピリオド |
-| `rt` | Route Table | 80 | 英数字、ハイフン、アンダースコア、ピリオド |
-| `pip` | Public IP Address | 80 | 英数字、ハイフン、アンダースコア、ピリオド |
-| `lb` | Load Balancer | 80 | 英数字、ハイフン、アンダースコア、ピリオド |
-| `agw` | Application Gateway | 80 | 英数字、ハイフン、アンダースコア、ピリオド |
-| `fw` | Azure Firewall | 80 | 英数字、ハイフン、アンダースコア、ピリオド |
-| `vgw` | VPN Gateway | 80 | 英数字、ハイフン、アンダースコア、ピリオド |
-| `er` | ExpressRoute Circuit | 80 | 英数字、ハイフン、アンダースコア、ピリオド |
-| `bas` | Bastion Host | 80 | 英数字、ハイフン、アンダースコア、ピリオド |
-| `nic` | Network Interface | 80 | 英数字、ハイフン、アンダースコア、ピリオド |
-| `pe` | Private Endpoint | 64 | 英数字、ハイフン、アンダースコア、ピリオド |
-| `pls` | Private Link Service | 80 | 英数字、ハイフン、アンダースコア、ピリオド |
-| `dns` | Private DNS Zone | 63 | 英数字、ハイフン |
-| `afd` | Front Door | 64 | 英数字、ハイフン |
-
-### 4.3 コンピュート
-
-| 略称 | リソース種別 | 最大文字数 | 使用可能文字 |
-|------|-------------|-----------|-------------|
-| `vm` | Virtual Machine | 15 (Windows), 64 (Linux) | 英数字、ハイフン |
-| `vmss` | VM Scale Set | 64 | 英数字、ハイフン |
-| `aks` | Azure Kubernetes Service | 63 | 英数字、ハイフン |
-| `ca` | Container App | 32 | 小文字英数字、ハイフン |
-| `cae` | Container App Environment | 60 | 英数字、ハイフン |
-| `acr` | Container Registry | 50 | **英数字のみ**（ハイフン不可） |
-| `aci` | Container Instance | 63 | 小文字英数字、ハイフン |
-| `func` | Function App | 60 | 英数字、ハイフン |
-| `app` | App Service | 60 | 英数字、ハイフン |
-| `asp` | App Service Plan | 40 | 英数字、ハイフン |
-
-### 4.4 データ
-
-| 略称 | リソース種別 | 最大文字数 | 使用可能文字 |
-|------|-------------|-----------|-------------|
-| `sql` | Azure SQL Server | 63 | 小文字英数字、ハイフン |
-| `sqldb` | SQL Database | 128 | 英数字、ハイフン、アンダースコア |
-| `cosmos` | Cosmos DB Account | 44 | 小文字英数字、ハイフン |
-| `redis` | Azure Cache for Redis | 63 | 英数字、ハイフン |
-| `psql` | PostgreSQL Flexible Server | 63 | 小文字英数字、ハイフン |
-| `mysql` | MySQL Flexible Server | 63 | 小文字英数字、ハイフン |
-| `st` | Storage Account | 24 | **小文字英数字のみ** |
-| `dls` | Data Lake Storage | 24 | **小文字英数字のみ** |
-
-### 4.5 セキュリティ・監視
-
-| 略称 | リソース種別 | 最大文字数 | 使用可能文字 |
-|------|-------------|-----------|-------------|
-| `kv` | Key Vault | 24 | 英数字、ハイフン |
-| `id` | Managed Identity | 128 | 英数字、ハイフン、アンダースコア |
-| `log` | Log Analytics Workspace | 63 | 英数字、ハイフン |
-| `appi` | Application Insights | 255 | 英数字、ハイフン、アンダースコア、ピリオド |
-| `ag` | Action Group | 12 (短縮名) | 英数字 |
-| `alert` | Alert Rule | 260 | 英数字、ハイフン、アンダースコア |
-
----
-
-## 5. 特殊な命名制約
-
-### 5.1 グローバルに一意が必要なリソース
+### 4.1 グローバルに一意が必要なリソース
 
 以下のリソースは Azure 全体で一意である必要がある。
 
@@ -146,198 +116,16 @@ tf-prod-jpe-app-api-001            # App Service
 | App Service | 組織コード + 環境 + 用途: `tf-prod-jpe-app-api-001` |
 | SQL Server | 組織コード + 環境: `tf-prod-jpe-sql-main-001` |
 
-### 5.2 ハイフン不可のリソース
+### 4.2 標準フォーマットを使えないリソース
 
-```hcl
-# Storage Account: 小文字英数字のみ、3-24文字
-# パターン: st<org><env><workload><instance>
-locals {
-  storage_account_name = "st${var.org}${var.environment}${var.workload}001"
-}
+| リソース | 制約 | パターン | 例 |
+|----------|------|---------|-----|
+| Storage Account | 小文字英数字のみ、3-24文字 | `st<org><env><workload><instance>` | `sttfprodapp001` |
+| Container Registry | 英数字のみ、5-50文字 | `acr<org><env><instance>` | `acrtfprod001` |
+| Windows VM のコンピュータ名 | 最大15文字 | `<env><role><instance>`（instance は3桁ゼロ埋め） | `prodweb001` |
+| Linux VM のコンピュータ名 | 最大64文字 | `<org>-<env>-<role>-<instance>` | `tf-prod-web-001` |
 
-# Container Registry: 英数字のみ、5-50文字
-# パターン: acr<org><env><instance>
-locals {
-  acr_name = "acr${var.org}${var.environment}001"
-}
-```
-
-### 5.3 VM のコンピュータ名制限
-
-```hcl
-# Windows VM: 最大15文字
-# パターン: <env><role><instance>
-locals {
-  windows_computer_name = "${var.env_short}${var.role}${format("%03d", var.instance)}"
-  # 例: "prodweb001" (10文字)
-}
-
-# Linux VM: 最大64文字
-locals {
-  linux_computer_name = "${var.org}-${var.environment}-${var.role}-${format("%03d", var.instance)}"
-  # 例: "tf-prod-web-001"
-}
-```
-
----
-
-## 6. Terraform での命名実装
-
-### 6.1 命名モジュール
-
-```hcl
-# modules/naming/variables.tf
-variable "org" {
-  description = "組織コード"
-  type        = string
-  default     = "tf"
-}
-
-variable "environment" {
-  description = "環境コード"
-  type        = string
-
-  validation {
-    condition     = contains(["dev", "stg", "prod", "sandbox", "shared"], var.environment)
-    error_message = "environment は dev, stg, prod, sandbox, shared のいずれかを指定してください。"
-  }
-}
-
-variable "region" {
-  description = "Azure リージョン"
-  type        = string
-  default     = "japaneast"
-}
-
-variable "workload" {
-  description = "ワークロード名"
-  type        = string
-}
-
-variable "instance" {
-  description = "インスタンス番号"
-  type        = string
-  default     = "001"
-}
-
-# modules/naming/locals.tf
-locals {
-  region_codes = {
-    japaneast      = "jpe"
-    japanwest      = "jpw"
-    eastus2        = "eus2"
-    westeurope     = "weu"
-    southeastasia  = "sea"
-  }
-
-  region_code = local.region_codes[var.region]
-  prefix      = "${var.org}-${var.environment}-${local.region_code}"
-
-  names = {
-    resource_group         = "${local.prefix}-rg-${var.workload}-${var.instance}"
-    virtual_network        = "${local.prefix}-vnet-${var.workload}-${var.instance}"
-    subnet                 = "${local.prefix}-snet-${var.workload}"
-    network_security_group = "${local.prefix}-nsg-${var.workload}-${var.instance}"
-    key_vault              = "${local.prefix}-kv-${var.workload}-${var.instance}"
-    app_service            = "${local.prefix}-app-${var.workload}-${var.instance}"
-    function_app           = "${local.prefix}-func-${var.workload}-${var.instance}"
-    container_app          = "${local.prefix}-ca-${var.workload}-${var.instance}"
-    log_analytics          = "${local.prefix}-log-${var.workload}-${var.instance}"
-    managed_identity       = "${local.prefix}-id-${var.workload}-${var.instance}"
-
-    # ハイフン不可のリソース
-    storage_account    = "st${var.org}${var.environment}${var.workload}${var.instance}"
-    container_registry = "acr${var.org}${var.environment}${var.instance}"
-  }
-}
-
-# modules/naming/outputs.tf
-output "names" {
-  description = "生成されたリソース名のマップ"
-  value       = local.names
-}
-
-output "prefix" {
-  description = "命名プレフィックス"
-  value       = local.prefix
-}
-```
-
-### 6.2 命名モジュールの使用例
-
-```hcl
-# environments/dev/main.tf
-module "naming" {
-  source = "../../modules/naming"
-
-  org         = "tf"
-  environment = "dev"
-  region      = "japaneast"
-  workload    = "app"
-  instance    = "001"
-}
-
-resource "azurerm_resource_group" "main" {
-  name     = module.naming.names.resource_group
-  location = "japaneast"
-  tags     = local.common_tags
-}
-
-resource "azurerm_key_vault" "main" {
-  name                = module.naming.names.key_vault
-  resource_group_name = azurerm_resource_group.main.name
-  location            = azurerm_resource_group.main.location
-  sku_name            = "standard"
-  tenant_id           = data.azurerm_client_config.current.tenant_id
-  tags                = local.common_tags
-}
-```
-
----
-
-## 7. 命名のアンチパターン
-
-```hcl
-# ❌ BAD: 一貫性のない命名
-resource "azurerm_resource_group" "rg" {
-  name = "MyResourceGroup"           # PascalCase、略称なし、環境なし
-}
-
-resource "azurerm_virtual_network" "vnet" {
-  name = "vnet1"                     # 情報量が少なすぎる
-}
-
-resource "azurerm_storage_account" "storage" {
-  name = "my-storage-account"       # ハイフン使用不可
-}
-
-resource "azurerm_key_vault" "kv" {
-  name = "keyvault"                  # 環境・組織の区別なし
-}
-
-# ✅ GOOD: 規約に準拠した命名
-resource "azurerm_resource_group" "main" {
-  name = "tf-dev-jpe-rg-app-001"
-}
-
-resource "azurerm_virtual_network" "hub" {
-  name = "tf-dev-jpe-vnet-hub-001"
-}
-
-resource "azurerm_storage_account" "main" {
-  name = "stsfdevapp001"
-}
-
-resource "azurerm_key_vault" "main" {
-  name = "tf-dev-jpe-kv-app-001"
-}
-```
-
----
-
-## 8. サブネット命名の追加ルール
-
-特定用途のサブネットは Azure が名前を強制する場合がある。
+### 4.3 Azure が名前を強制するサブネット
 
 | サブネット用途 | 必須名 | 備考 |
 |---------------|--------|------|
@@ -347,6 +135,24 @@ resource "azurerm_key_vault" "main" {
 | Bastion | `AzureBastionSubnet` | 名前変更不可 |
 | Route Server | `RouteServerSubnet` | 名前変更不可 |
 | その他 | 命名規約に従う | `snet-app`, `snet-db` 等 |
+
+## 5. Terraform での実装
+
+| 項目 | ルール |
+|------|--------|
+| 命名モジュール | リソース名は命名モジュール（`modules/naming`）で生成し、`module.naming.names.<resource>` で参照する。リソース名をハードコードしない |
+| 入力の検証 | `environment` は `validation` ブロックで `dev` / `stg` / `prod` / `sandbox` / `shared` に限定する |
+| リージョンコード | Azure リージョン名（`japaneast` 等）からリージョンコード（`jpe` 等）へのマッピングを命名モジュールの `locals` に持つ |
+| ハイフン不可のリソース | Storage Account と Container Registry は、標準のプレフィックスを使わず 4.2 のパターンで生成する |
+
+## 6. 禁止する命名
+
+| 禁止 | 例 | 理由 |
+|------|-----|------|
+| PascalCase、略称・環境のない名前 | `MyResourceGroup` | 規約のセグメントを持たない |
+| 情報量が少なすぎる名前 | `vnet1` | 環境・用途が分からない |
+| ハイフン不可のリソースにハイフンを使う | `my-storage-account` | Storage Account は小文字英数字のみ |
+| 環境・組織の区別がない名前 | `keyvault` | 環境間・組織間で区別できない |
 
 ---
 

@@ -127,3 +127,14 @@ iac-architect、security-hardener、compliance-auditor の3エージェントを
 # 本番環境設定に絞ってレビュー
 /infra-review environments/prod
 ```
+
+---
+
+## 参照
+
+ルール（`<project>/.claude/rules/`）は原則とチェックリストだけを持つ（TFSE-014）。コード例は次の例集にある。
+
+- `.claude/rules/terraform-standards.md` → `~/.claude/skills/iac-terraform-patterns/examples.md`（バージョン制約、モジュール構成、変数・出力、`for_each`、`lifecycle` のコード例）
+- `.claude/rules/azure-naming.md` → `~/.claude/skills/iac-azure-naming/examples.md`（命名モジュールと命名のアンチパターン）
+- `.claude/rules/tagging-policy.md` → `~/.claude/skills/iac-tagging-policy/examples.md`（タグの適用、タグ強制の Azure Policy、コストセンター別予算のコード例）
+- `.claude/rules/network-security.md` → `~/.claude/skills/iac-network-security/examples.md`（VNet / Peering、NSG、Private Endpoint、WAF のコード例）

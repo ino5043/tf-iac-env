@@ -172,3 +172,14 @@ tfsec / checkov 相当の静的解析観点に加え、Azure 固有のセキュ�
 # CRITICAL のみ表示
 /security-scan --severity critical
 ```
+
+---
+
+## 参照
+
+ルール（`<project>/.claude/rules/`）は原則とチェックリストだけを持つ（TFSE-014）。コード例は次の例集にある。
+
+- `.claude/rules/network-security.md` → `~/.claude/skills/iac-network-security/examples.md`（VNet / Peering、NSG、Private Endpoint、WAF のコード例）
+- `.claude/rules/secret-management.md` → `~/.claude/skills/iac-secret-management/examples.md`（Key Vault、ローテーション、Key Vault 参照、OIDC のコード例）
+- `.claude/rules/identity-governance.md` → `~/.claude/skills/iac-identity-governance/examples.md`（Conditional Access、App Registration、RBAC、Managed Identity のコード例）
+- `.claude/rules/compliance-baseline.md` → `~/.claude/skills/iac-compliance-baseline/examples.md`（CIS コントロール、Policy Initiative、カスタムポリシー、Defender、診断設定のコード例）

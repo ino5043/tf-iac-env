@@ -2,54 +2,15 @@
 
 Azure ネットワーク設計とセキュリティの必須ルール。VNet 設計、NSG、Private Endpoint、WAF に適用する。
 
+実装例（Hub-Spoke の構成図、VNet / サブネット / Peering、NSG ルール、Private Endpoint と Private DNS Zone、WAF ポリシー、DDoS Protection、NSG フローログ、トラフィックフローの図）は `~/.claude/skills/iac-network-security/examples.md` にある。ネットワークや NSG、Private Endpoint、WAF を実装・レビューするときに読む。
+
 ---
 
 ## 1. VNet 設計
 
 ### 1.1 Hub-Spoke トポロジ
 
-```
-                    ┌────────────────────┐
-                    │     Internet       │
-                    └────────┬───────────┘
-                             │
-                    ┌────────▼───────────┐
-                    │     Hub VNet       │
-                    │  10.0.0.0/16       │
-                    │                    │
-                    │  ┌──────────────┐  │
-                    │  │ Azure FW     │  │
-                    │  │ 10.0.1.0/26  │  │
-                    │  └──────────────┘  │
-                    │  ┌──────────────┐  │
-                    │  │ VPN Gateway  │  │
-                    │  │ 10.0.2.0/27  │  │
-                    │  └──────────────┘  │
-                    │  ┌──────────────┐  │
-                    │  │ Bastion      │  │
-                    │  │ 10.0.3.0/26  │  │
-                    │  └──────────────┘  │
-                    └──┬────────────┬────┘
-                       │ Peering    │ Peering
-            ┌──────────▼──┐    ┌───▼───────────┐
-            │ Spoke VNet  │    │ Spoke VNet    │
-            │ (Dev)       │    │ (Prod)        │
-            │ 10.1.0.0/16 │    │ 10.2.0.0/16  │
-            │             │    │               │
-            │ ┌─────────┐ │    │ ┌───────────┐ │
-            │ │App      │ │    │ │App        │ │
-            │ │10.1.1/24│ │    │ │10.2.1/24  │ │
-            │ └─────────┘ │    │ └───────────┘ │
-            │ ┌─────────┐ │    │ ┌───────────┐ │
-            │ │DB       │ │    │ │DB         │ │
-            │ │10.1.2/24│ │    │ │10.2.2/24  │ │
-            │ └─────────┘ │    │ └───────────┘ │
-            │ ┌─────────┐ │    │ ┌───────────┐ │
-            │ │PE       │ │    │ │PE         │ │
-            │ │10.1.3/24│ │    │ │10.2.3/24  │ │
-            │ └─────────┘ │    │ └───────────┘ │
-            └─────────────┘    └───────────────┘
-```
+Hub VNet（`10.0.0.0/16`）に共通基盤（Azure Firewall `10.0.1.0/26`、VPN Gateway `10.0.2.0/27`、Bastion `10.0.3.0/26`。Application Gateway は `10.0.4.0/24`）を置き、環境ごとの Spoke VNet（アプリ、DB、Private Endpoint のサブネットを持つ）を Hub と Peering で接続する。
 
 ### 1.2 アドレス空間設計
 
@@ -79,63 +40,14 @@ Azure ネットワーク設計とセキュリティの必須ルール。VNet 設
 | `snet-aks` | `/21` | AKS ノードプール | 2043 ホスト |
 | `snet-agw` | `/24` | Application Gateway | 251 ホスト |
 
-### 1.4 Terraform 実装
+### 1.4 VNet Peering
 
-```hcl
-# modules/networking/main.tf
-resource "azurerm_virtual_network" "this" {
-  name                = var.vnet_name
-  resource_group_name = var.resource_group_name
-  location            = var.location
-  address_space       = var.address_space
-  tags                = var.tags
-}
+Peering は双方向に設定する。
 
-resource "azurerm_subnet" "this" {
-  for_each = var.subnets
-
-  name                                          = each.key
-  resource_group_name                           = azurerm_virtual_network.this.resource_group_name
-  virtual_network_name                          = azurerm_virtual_network.this.name
-  address_prefixes                              = each.value.address_prefixes
-  private_endpoint_network_policies             = each.value.private_endpoint_network_policies
-  private_link_service_network_policies_enabled = each.value.private_link_service_network_policies_enabled
-
-  dynamic "delegation" {
-    for_each = each.value.delegation != null ? [each.value.delegation] : []
-    content {
-      name = delegation.value.name
-      service_delegation {
-        name    = delegation.value.service_delegation_name
-        actions = delegation.value.actions
-      }
-    }
-  }
-}
-
-# VNet Peering (Hub to Spoke)
-resource "azurerm_virtual_network_peering" "hub_to_spoke" {
-  name                         = "peer-hub-to-${var.spoke_name}"
-  resource_group_name          = var.hub_resource_group_name
-  virtual_network_name         = var.hub_vnet_name
-  remote_virtual_network_id    = azurerm_virtual_network.this.id
-  allow_forwarded_traffic      = true
-  allow_gateway_transit        = true
-  allow_virtual_network_access = true
-}
-
-resource "azurerm_virtual_network_peering" "spoke_to_hub" {
-  name                         = "peer-${var.spoke_name}-to-hub"
-  resource_group_name          = azurerm_virtual_network.this.resource_group_name
-  virtual_network_name         = azurerm_virtual_network.this.name
-  remote_virtual_network_id    = var.hub_vnet_id
-  allow_forwarded_traffic      = true
-  use_remote_gateways          = true
-  allow_virtual_network_access = true
-}
-```
-
----
+| 方向 | 名前 | 設定 |
+|------|------|------|
+| Hub → Spoke | `peer-hub-to-<spoke>` | `allow_forwarded_traffic`、`allow_gateway_transit`、`allow_virtual_network_access` を `true` |
+| Spoke → Hub | `peer-<spoke>-to-hub` | `allow_forwarded_traffic`、`use_remote_gateways`、`allow_virtual_network_access` を `true` |
 
 ## 2. NSG（ネットワークセキュリティグループ）
 
@@ -147,59 +59,13 @@ resource "azurerm_virtual_network_peering" "spoke_to_hub" {
 
 ### 2.2 標準 NSG ルール構成
 
-```hcl
-# アプリケーションサブネット用 NSG
-resource "azurerm_network_security_group" "app" {
-  name                = "${var.name_prefix}-nsg-app-001"
-  resource_group_name = var.resource_group_name
-  location            = var.location
-  tags                = var.tags
-}
+アプリケーションサブネット用 NSG の標準構成:
 
-# ✅ GOOD: Service Tag を使用した明確なルール
-resource "azurerm_network_security_rule" "allow_https_from_agw" {
-  name                        = "AllowHTTPSFromAGW"
-  priority                    = 100
-  direction                   = "Inbound"
-  access                      = "Allow"
-  protocol                    = "Tcp"
-  source_port_range           = "*"
-  destination_port_range      = "443"
-  source_address_prefix       = "10.0.4.0/24"  # AGW サブネット
-  destination_address_prefix  = "*"
-  resource_group_name         = var.resource_group_name
-  network_security_group_name = azurerm_network_security_group.app.name
-}
-
-resource "azurerm_network_security_rule" "allow_health_probe" {
-  name                        = "AllowAzureLoadBalancerHealthProbe"
-  priority                    = 110
-  direction                   = "Inbound"
-  access                      = "Allow"
-  protocol                    = "*"
-  source_port_range           = "*"
-  destination_port_range      = "*"
-  source_address_prefix       = "AzureLoadBalancer"
-  destination_address_prefix  = "*"
-  resource_group_name         = var.resource_group_name
-  network_security_group_name = azurerm_network_security_group.app.name
-}
-
-# 明示的な Deny All（ログ記録用）
-resource "azurerm_network_security_rule" "deny_all_inbound" {
-  name                        = "DenyAllInbound"
-  priority                    = 4096
-  direction                   = "Inbound"
-  access                      = "Deny"
-  protocol                    = "*"
-  source_port_range           = "*"
-  destination_port_range      = "*"
-  source_address_prefix       = "*"
-  destination_address_prefix  = "*"
-  resource_group_name         = var.resource_group_name
-  network_security_group_name = azurerm_network_security_group.app.name
-}
-```
+| 優先度 | ルール | 内容 |
+|-------|--------|------|
+| 100 | `AllowHTTPSFromAGW` | Application Gateway のサブネットからの TCP 443 だけを許可する |
+| 110 | `AllowAzureLoadBalancerHealthProbe` | `AzureLoadBalancer` からのヘルスプローブを許可する |
+| 4096 | `DenyAllInbound` | 明示的にすべてのインバウンドを拒否する（ログ記録用） |
 
 ### 2.3 NSG ルールの優先度割り当て
 
@@ -226,53 +92,14 @@ resource "azurerm_network_security_rule" "deny_all_inbound" {
 | `AzureMonitor` | Azure Monitor サービス |
 | `AzureActiveDirectory` | Entra ID サービス |
 
-### 2.5 NSG のアンチパターン
+### 2.5 禁止事項（アンチパターン）
 
-```hcl
-# ❌ BAD: すべてのポートを開放
-resource "azurerm_network_security_rule" "bad_allow_all" {
-  name                        = "AllowAll"
-  priority                    = 100
-  direction                   = "Inbound"
-  access                      = "Allow"
-  protocol                    = "*"
-  source_port_range           = "*"
-  destination_port_range      = "*"
-  source_address_prefix       = "*"        # 全世界から許可
-  destination_address_prefix  = "*"
-  # ...
-}
+| 禁止 | 内容 |
+|------|------|
+| すべてのポートの開放 | 送信元 `*`・宛先ポート `*` の Allow ルール（全世界から許可）を作らない |
+| RDP / SSH のインターネット公開 | RDP（3389）・SSH（22）を `Internet` から許可しない |
 
-# ❌ BAD: RDP/SSH をインターネットに公開
-resource "azurerm_network_security_rule" "bad_rdp" {
-  name                        = "AllowRDP"
-  priority                    = 100
-  direction                   = "Inbound"
-  access                      = "Allow"
-  protocol                    = "Tcp"
-  source_port_range           = "*"
-  destination_port_range      = "3389"
-  source_address_prefix       = "Internet"  # 危険
-  destination_address_prefix  = "*"
-  # ...
-}
-
-# ✅ GOOD: Bastion 経由でのみ管理アクセスを許可
-resource "azurerm_network_security_rule" "allow_bastion" {
-  name                        = "AllowBastionSSH"
-  priority                    = 200
-  direction                   = "Inbound"
-  access                      = "Allow"
-  protocol                    = "Tcp"
-  source_port_range           = "*"
-  destination_port_range      = "22"
-  source_address_prefix       = "10.0.3.0/26"  # Bastion サブネットのみ
-  destination_address_prefix  = "*"
-  # ...
-}
-```
-
----
+管理アクセス（SSH / RDP）は、Bastion のサブネット（`10.0.3.0/26`）からだけ許可する（優先度 200 番台）。
 
 ## 3. Private Endpoint
 
@@ -293,75 +120,13 @@ resource "azurerm_network_security_rule" "allow_bastion" {
 | PostgreSQL Flexible | `postgresqlServer` | `privatelink.postgres.database.azure.com` |
 | Redis Cache | `redisCache` | `privatelink.redis.cache.windows.net` |
 
-### 3.2 Terraform 実装
+### 3.2 構成
 
-```hcl
-# Private Endpoint + Private DNS Zone 統合
-resource "azurerm_private_endpoint" "sql" {
-  name                = "${var.name_prefix}-pe-sql-001"
-  resource_group_name = var.resource_group_name
-  location            = var.location
-  subnet_id           = var.private_endpoint_subnet_id
-  tags                = var.tags
-
-  private_service_connection {
-    name                           = "psc-sql"
-    is_manual_connection           = false
-    private_connection_resource_id = azurerm_mssql_server.this.id
-    subresource_names              = ["sqlServer"]
-  }
-
-  private_dns_zone_group {
-    name                 = "dns-zone-group"
-    private_dns_zone_ids = [var.sql_private_dns_zone_id]
-  }
-}
-
-# Private DNS Zone（Hub VNet に集中管理）
-resource "azurerm_private_dns_zone" "sql" {
-  name                = "privatelink.database.windows.net"
-  resource_group_name = var.hub_resource_group_name
-  tags                = var.tags
-}
-
-resource "azurerm_private_dns_zone_virtual_network_link" "sql_hub" {
-  name                  = "link-hub"
-  resource_group_name   = var.hub_resource_group_name
-  private_dns_zone_name = azurerm_private_dns_zone.sql.name
-  virtual_network_id    = var.hub_vnet_id
-  registration_enabled  = false
-}
-
-resource "azurerm_private_dns_zone_virtual_network_link" "sql_spoke" {
-  for_each = var.spoke_vnet_ids
-
-  name                  = "link-${each.key}"
-  resource_group_name   = var.hub_resource_group_name
-  private_dns_zone_name = azurerm_private_dns_zone.sql.name
-  virtual_network_id    = each.value
-  registration_enabled  = false
-}
-
-# パブリックアクセスの無効化
-resource "azurerm_mssql_server" "this" {
-  name                          = var.sql_server_name
-  resource_group_name           = var.resource_group_name
-  location                      = var.location
-  version                       = "12.0"
-  administrator_login           = var.admin_login
-  administrator_login_password  = var.admin_password
-  public_network_access_enabled = false  # パブリックアクセス無効化
-
-  azuread_administrator {
-    login_username = var.aad_admin_login
-    object_id      = var.aad_admin_object_id
-  }
-
-  tags = var.tags
-}
-```
-
----
+| 項目 | ルール |
+|------|--------|
+| 接続 | 自動承認（`is_manual_connection = false`）で、Private DNS Zone グループを付ける |
+| Private DNS Zone | Hub VNet のリソースグループに集中管理する。Hub VNet と各 Spoke VNet にリンクし、自動登録（`registration_enabled`）は `false` |
+| パブリックアクセス | 対象リソースで `public_network_access_enabled = false` にする |
 
 ## 4. WAF（Web Application Firewall）
 
@@ -375,208 +140,40 @@ resource "azurerm_mssql_server" "this" {
 
 ### 4.2 WAF ポリシー設定
 
-```hcl
-resource "azurerm_web_application_firewall_policy" "this" {
-  name                = "${var.name_prefix}-waf-001"
-  resource_group_name = var.resource_group_name
-  location            = var.location
-  tags                = var.tags
-
-  policy_settings {
-    enabled                     = true
-    mode                        = var.environment == "prod" ? "Prevention" : "Detection"
-    request_body_check          = true
-    max_request_body_size_in_kb = 128
-    file_upload_limit_in_mb     = 100
-  }
-
-  # OWASP 3.2 ルールセット
-  managed_rules {
-    managed_rule_set {
-      type    = "OWASP"
-      version = "3.2"
-
-      # 誤検知が多いルールのみ除外（要根拠の記録）
-      rule_group_override {
-        rule_group_name = "REQUEST-942-APPLICATION-ATTACK-SQLI"
-        rule {
-          id      = "942130"
-          enabled = false
-          action  = "Log"
-        }
-      }
-    }
-
-    # Bot 保護
-    managed_rule_set {
-      type    = "Microsoft_BotManagerRuleSet"
-      version = "1.0"
-    }
-  }
-
-  # カスタムルール: レート制限
-  custom_rules {
-    name      = "RateLimitRule"
-    priority  = 1
-    rule_type = "RateLimitRule"
-    action    = "Block"
-
-    rate_limit_duration_in_minutes = 1
-    rate_limit_threshold           = 100
-
-    match_conditions {
-      match_variables {
-        variable_name = "RemoteAddr"
-      }
-      operator           = "IPMatch"
-      negation_condition = true
-      match_values       = var.allowed_ip_ranges
-    }
-  }
-
-  # カスタムルール: Geo ブロック
-  custom_rules {
-    name      = "GeoBlock"
-    priority  = 2
-    rule_type = "MatchRule"
-    action    = "Block"
-
-    match_conditions {
-      match_variables {
-        variable_name = "RemoteAddr"
-      }
-      operator           = "GeoMatch"
-      negation_condition = true
-      match_values       = ["JP", "US"]  # 日本と米国以外をブロック
-    }
-  }
-}
-```
-
----
+| 項目 | 設定 |
+|------|------|
+| モード | 本番（`prod`）は `Prevention`、それ以外は `Detection` |
+| リクエストボディ | 検査を有効にする。最大 128 KB、ファイルアップロードの上限 100 MB |
+| マネージドルール | OWASP 3.2 ルールセットと Bot 保護（`Microsoft_BotManagerRuleSet` 1.0）を有効にする |
+| ルールの除外 | 誤検知が多いルールのみ除外し、除外の根拠を記録する |
+| レート制限 | 許可した IP 範囲以外の送信元を、1 分間に 100 リクエストを超えたらブロックする |
+| Geo ブロック | 日本（`JP`）と米国（`US`）以外からのアクセスをブロックする |
 
 ## 5. DDoS Protection
-
-### 5.1 プランの選択
 
 | プラン | コスト | 機能 | 推奨ケース |
 |--------|------|------|-----------|
 | DDoS Infrastructure Protection | 無料 | L3/L4 基本保護 | 小規模環境、コスト重視 |
 | DDoS Network Protection | ~$2,944/月 | L3/L4 高度保護、メトリクス、SLA | 本番環境、規制要件あり |
 
-### 5.2 DDoS Protection の適用
-
-```hcl
-# DDoS Protection Plan（組織で 1 つ）
-resource "azurerm_network_ddos_protection_plan" "this" {
-  count = var.enable_ddos_protection ? 1 : 0
-
-  name                = "${var.name_prefix}-ddos-001"
-  resource_group_name = var.resource_group_name
-  location            = var.location
-  tags                = var.tags
-}
-
-# VNet に DDoS Protection を関連付け
-resource "azurerm_virtual_network" "hub" {
-  name                = var.hub_vnet_name
-  resource_group_name = var.resource_group_name
-  location            = var.location
-  address_space       = var.hub_address_space
-
-  dynamic "ddos_protection_plan" {
-    for_each = var.enable_ddos_protection ? [1] : []
-    content {
-      id     = azurerm_network_ddos_protection_plan.this[0].id
-      enable = true
-    }
-  }
-
-  tags = var.tags
-}
-```
-
----
+DDoS Protection Plan は組織で 1 つ作り、変数（`enable_ddos_protection`）で有効にしたときに Hub VNet に関連付ける。
 
 ## 6. NSG フローログと監視
 
-### 6.1 NSG フローログの有効化
+NSG フローログを有効にする。
 
-```hcl
-resource "azurerm_network_watcher_flow_log" "app" {
-  network_watcher_name = var.network_watcher_name
-  resource_group_name  = var.network_watcher_resource_group_name
-  name                 = "fl-${azurerm_network_security_group.app.name}"
-
-  network_security_group_id = azurerm_network_security_group.app.id
-  storage_account_id        = var.flow_log_storage_account_id
-  enabled                   = true
-  version                   = 2
-
-  retention_policy {
-    enabled = true
-    days    = 90
-  }
-
-  traffic_analytics {
-    enabled               = true
-    workspace_id          = var.log_analytics_workspace_id
-    workspace_region      = var.location
-    workspace_resource_id = var.log_analytics_workspace_resource_id
-    interval_in_minutes   = 10
-  }
-
-  tags = var.tags
-}
-```
-
----
+| 項目 | 設定 |
+|------|------|
+| バージョン | 2 |
+| 保持期間 | 90 日 |
+| Traffic Analytics | 有効。Log Analytics ワークスペースに送り、集計間隔は 10 分 |
 
 ## 7. ネットワークフロー設計パターン
 
-### 7.1 インバウンドトラフィック
-
-```
-Internet
-    │
-    ▼
-Front Door / Application Gateway (WAF)
-    │
-    ▼
-NSG (snet-agw) ──→ 許可: Front Door Service Tag
-    │
-    ▼
-Application Gateway / Load Balancer
-    │
-    ▼
-NSG (snet-app) ──→ 許可: AGW サブネットのみ
-    │
-    ▼
-App Service / Container App / VM
-    │
-    ▼
-Private Endpoint (snet-pe)
-    │
-    ▼
-Azure SQL / Storage / Key Vault
-```
-
-### 7.2 管理アクセス
-
-```
-管理者 PC
-    │
-    ▼
-Azure Bastion (snet-bastion)
-    │ SSH/RDP over TLS
-    ▼
-NSG (snet-app/snet-db) ──→ 許可: Bastion サブネットのみ
-    │
-    ▼
-管理対象 VM
-```
-
----
+| フロー | 経路 |
+|--------|------|
+| インバウンド | Internet → Front Door / Application Gateway（WAF）→ NSG（`snet-agw`、Front Door の Service Tag を許可）→ Application Gateway / Load Balancer → NSG（`snet-app`、AGW サブネットのみ許可）→ App Service / Container App / VM → Private Endpoint（`snet-pe`）→ Azure SQL / Storage / Key Vault |
+| 管理アクセス | 管理者 PC → Azure Bastion（SSH/RDP over TLS）→ NSG（`snet-app` / `snet-db`、Bastion サブネットのみ許可）→ 管理対象 VM |
 
 ## チェックリスト
 

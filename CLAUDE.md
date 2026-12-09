@@ -39,8 +39,25 @@ npm run install:env -- --project /path/to/iac-project
 |---------|---|------|
 | Agents | 5 | iac-architect, security-hardener, cost-optimizer, compliance-auditor, deployment-orchestrator |
 | Rules | 10 | terraform-standards, azure-naming, network-security, identity-governance, secret-management, state-management, tagging-policy, disaster-recovery, cost-governance, compliance-baseline |
-| Skills | 6 | terraform-scaffold, landing-zone, entra-id-setup, intune-policy, web-api-infra, monitoring-setup |
+| Skills | 16 | terraform-scaffold, landing-zone, entra-id-setup, intune-policy, web-api-infra, monitoring-setup, iac-terraform-patterns, iac-terraform-state, iac-azure-naming, iac-network-security, iac-identity-governance, iac-secret-management, iac-tagging-policy, iac-disaster-recovery, iac-cost-governance, iac-compliance-baseline |
 | Commands | 4 | /infra-review, /security-scan, /cost-check, /drift-detect |
+
+ルールはプロジェクトの全セッションで常時読み込まれるため、原則・基準・チェックリストに絞っています（TFSE-014）。コード例は、対応するスキルの `examples.md` にあります。ルールの冒頭に、その場所が書かれています。
+
+| ルール | コード例のあるスキル |
+|--------|---------------------|
+| terraform-standards | iac-terraform-patterns |
+| azure-naming | iac-azure-naming |
+| network-security | iac-network-security |
+| identity-governance | iac-identity-governance |
+| secret-management | iac-secret-management |
+| state-management | iac-terraform-state |
+| tagging-policy | iac-tagging-policy |
+| disaster-recovery | iac-disaster-recovery |
+| cost-governance | iac-cost-governance |
+| compliance-baseline | iac-compliance-baseline |
+
+ルールが指すコード例は `~/.claude/skills/` にあるため、`--project` だけでなく、`npm run install:env`（グローバル）も実行してください。
 
 ## Key Principles
 
